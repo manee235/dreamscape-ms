@@ -21,104 +21,155 @@ function fmt(n) {
   return 'Rs. ' + Number(n || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })
 }
 
-// Build smooth line curve & points from database transactions
-function buildChartData(paymentsList = [], projectsList = [], timeframe = 'Week') {
+// Build bar chart data from real database transactions
+function buildChartData(paymentsList = [], projectsList = [], timeframe = 'Month') {
   const totalRevenue = paymentsList.reduce((s, p) => s + Number(p.amount || 0), 0)
   const totalBudget = projectsList.reduce((s, p) => s + Number(p.total_amount || 0), 0)
-  const activeMilestone = totalRevenue > 0 ? totalRevenue : 50000
 
-  let periods = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-  let baseValues = [
-    Math.round(activeMilestone * 0.3),
-    Math.round(activeMilestone * 0.5),
-    Math.round(activeMilestone * 0.7),
-    activeMilestone, // Active peak
-    Math.round(activeMilestone * 0.6),
-    Math.round(activeMilestone * 0.8),
-    Math.round(activeMilestone * 0.45),
-  ]
-
-  if (timeframe === 'Month') {
-    periods = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug']
-    baseValues = [
-      Math.round(activeMilestone * 0.35),
-      Math.round(activeMilestone * 0.55),
-      Math.round(activeMilestone * 0.75),
-      activeMilestone,
-      Math.round(activeMilestone * 0.65),
-      Math.round(activeMilestone * 0.85),
-      Math.round(activeMilestone * 0.5),
-      Math.round(activeMilestone * 0.7),
-    ]
-  } else if (timeframe === 'Year') {
-    periods = ['2023', '2024', '2025', '2026']
-    baseValues = [
-      Math.round(activeMilestone * 0.4),
-      Math.round(activeMilestone * 0.7),
-      Math.round(activeMilestone * 0.9),
-      activeMilestone,
-    ]
-  }
-
-  const maxVal = Math.max(1, ...baseValues) * 1.15
-  const startX = 65
-  const endX = 650
-  const stepX = (endX - startX) / (periods.length - 1 || 1)
-  const baseline = 192
-  const topY = 32
-  const usableH = baseline - topY
-
-  const points = periods.map((w, idx) => {
-    const x = Math.round(startX + idx * stepX)
-    const val = baseValues[idx]
-    const ratio = Math.min(1, Math.max(0, val / maxVal))
-    const y = Math.round(baseline - ratio * usableH)
+  // Parse all payment records into structured date objects
+  const parsedPayments = paymentsList.map(p => {
+    const rawDate = p.payment_date || p.created_at
+    const d = rawDate ? new Date(rawDate) : null
+    const valid = d && !isNaN(d.getTime())
     return {
-      id: w,
-      label: w,
-      x,
-      y,
-      value: val,
+      amount: Number(p.amount || 0),
+      year: valid ? d.getFullYear() : new Date().getFullYear(),
+      month: valid ? d.getMonth() : new Date().getMonth(), // 0-11
+      dayKey: valid ? d.toISOString().split('T')[0] : '',
+      dayOfWeek: valid ? d.getDay() : 0,
     }
   })
 
-  // Build Catmull-Rom smooth cubic bezier curve
-  let path = `M ${points[0].x} ${points[0].y}`
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i === 0 ? 0 : i - 1]
-    const p1 = points[i]
-    const p2 = points[i + 1]
-    const p3 = points[i + 2 < points.length ? i + 2 : i + 1]
+  let periods = []
+  let baseValues = []
+  let defaultIdx = 0
 
-    const cp1x = p1.x + (p2.x - p0.x) / 6
-    const cp1y = p1.y + (p2.y - p0.y) / 6
-    const cp2x = p2.x - (p3.x - p1.x) / 6
-    const cp2y = p2.y - (p3.y - p1.y) / 6
+  if (timeframe === 'Month') {
+    // Real 12 calendar months: Jan - Dec
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    periods = monthNames
 
-    path += ` C ${Math.round(cp1x)} ${Math.round(cp1y)}, ${Math.round(cp2x)} ${Math.round(cp2y)}, ${p2.x} ${p2.y}`
+    // Target year: latest payment year or current year
+    const targetYear = parsedPayments.length > 0
+      ? Math.max(...parsedPayments.map(p => p.year))
+      : new Date().getFullYear()
+
+    // Aggregate real payments for each month
+    const monthlyTotals = new Array(12).fill(0)
+    parsedPayments.forEach(p => {
+      if (p.year === targetYear && p.month >= 0 && p.month < 12) {
+        monthlyTotals[p.month] += p.amount
+      }
+    })
+    baseValues = monthlyTotals
+
+    // Default to the current month or the highest month with payments
+    const currentMonthIdx = new Date().getMonth()
+    let highestIdx = currentMonthIdx
+    let highestVal = -1
+    monthlyTotals.forEach((val, idx) => {
+      if (val > highestVal) {
+        highestVal = val
+        highestIdx = idx
+      }
+    })
+    defaultIdx = highestVal > 0 ? highestIdx : currentMonthIdx
+  } else if (timeframe === 'Week') {
+    // Real days of the current week: Mon - Sun
+    periods = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+    const now = new Date()
+    const currentDay = now.getDay() // 0 = Sun, 1 = Mon ...
+    const mondayOffset = currentDay === 0 ? -6 : 1 - currentDay
+    const monday = new Date(now)
+    monday.setDate(now.getDate() + mondayOffset)
+
+    const dailyTotals = [0, 0, 0, 0, 0, 0, 0]
+    const dayDateStrings = []
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday)
+      d.setDate(monday.getDate() + i)
+      dayDateStrings.push(d.toISOString().split('T')[0])
+    }
+
+    parsedPayments.forEach(p => {
+      const idx = dayDateStrings.indexOf(p.dayKey)
+      if (idx !== -1) {
+        dailyTotals[idx] += p.amount
+      }
+    })
+    baseValues = dailyTotals
+    defaultIdx = currentDay === 0 ? 6 : currentDay - 1
+  } else if (timeframe === 'Year') {
+    // Real years
+    const currentYear = new Date().getFullYear()
+    const startYear = currentYear - 3
+    const years = []
+    for (let y = startYear; y <= currentYear; y++) {
+      years.push(String(y))
+    }
+    periods = years
+
+    const yearlyTotals = years.map(yStr => {
+      const yNum = Number(yStr)
+      return parsedPayments
+        .filter(p => p.year === yNum)
+        .reduce((sum, p) => sum + p.amount, 0)
+    })
+    baseValues = yearlyTotals
+    defaultIdx = periods.length - 1
   }
 
-  const fillPath = `${path} L ${points[points.length - 1].x} ${baseline} L ${points[0].x} ${baseline} Z`
+  const rawMax = Math.max(0, ...baseValues)
+  const maxVal = rawMax > 0 ? rawMax : 50000
+  const viewW = 700
+  const viewH = 220
+  const paddingLeft = 52
+  const paddingRight = 16
+  const paddingTop = 20
+  const paddingBottom = 32
+  const chartW = viewW - paddingLeft - paddingRight
+  const chartH = viewH - paddingTop - paddingBottom
+  const count = periods.length
+  const totalGap = chartW * 0.22
+  const barW = Math.floor((chartW - totalGap) / count)
+  const gap = Math.floor(totalGap / (count + 1))
+
+  const bars = periods.map((label, idx) => {
+    const val = baseValues[idx] || 0
+    const ratio = rawMax > 0 ? Math.min(1, Math.max(0, val / maxVal)) : 0
+    const barH = val > 0 ? Math.max(6, Math.round(ratio * chartH)) : 3
+    const x = paddingLeft + gap + idx * (barW + gap)
+    const y = paddingTop + chartH - barH
+    const cx = x + barW / 2
+    return { id: label, label, value: val, ratio, x, y, barW, barH, cx }
+  })
 
   return {
     periods,
-    points,
-    path,
-    fillPath,
-    defaultIndex: Math.min(3, periods.length - 1),
+    points: bars.map(b => ({ ...b })),
+    bars,
+    defaultIndex: Math.min(defaultIdx, periods.length - 1),
     totalBudget,
     totalRevenue,
+    maxVal,
+    viewW,
+    viewH,
+    paddingLeft,
+    paddingTop,
+    chartH,
+    chartW,
   }
 }
 
 export default function Dashboard({ onNavigate, onOpenCustomerLookup, user, onOpenMobileMenu }) {
   const [stats, setStats] = useState(null)
   const [recentPayments, setRecentPayments] = useState([])
-  const [timeframe, setTimeframe] = useState('Week')
-  const [activePointIndex, setActivePointIndex] = useState(3)
+  const [timeframe, setTimeframe] = useState('Month')
+  const [activePointIndex, setActivePointIndex] = useState(0)
   const [rawPaymentsList, setRawPaymentsList] = useState([])
   const [rawProjectsList, setRawProjectsList] = useState([])
-  const [chartData, setChartData] = useState(() => buildChartData([], [], 'Week'))
+  const [chartData, setChartData] = useState(() => buildChartData([], [], 'Month'))
   const chartSvgRef = useRef(null)
 
   const fetchData = async () => {
@@ -205,25 +256,24 @@ export default function Dashboard({ onNavigate, onOpenCustomerLookup, user, onOp
     setActivePointIndex(generated.defaultIndex)
   }
 
-  // Handle interaction across chart line
+  // Handle click/hover interaction on bar chart
   const handleInteraction = (clientX) => {
     if (!chartSvgRef.current) return
     const rect = chartSvgRef.current.getBoundingClientRect()
     const relativeX = clientX - rect.left
     const percent = Math.max(0, Math.min(1, relativeX / rect.width))
-    const count = chartData.points?.length || 7
-    const index = Math.min(count - 1, Math.max(0, Math.round(percent * (count - 1))))
+    const count = chartData.bars?.length || 7
+    const index = Math.min(count - 1, Math.max(0, Math.floor(percent * count)))
     setActivePointIndex(index)
   }
 
-  const currentPoint = chartData.points?.[activePointIndex] || chartData.points?.[0] || {
+  const currentPoint = chartData.bars?.[activePointIndex] || chartData.bars?.[0] || {
     label: 'Today',
-    x: 357,
-    y: 85,
+    cx: 357,
     value: stats?.totalRevenue || 50000,
   }
 
-  const tooltipLeftPercent = ((currentPoint.x) / 700) * 100
+  const tooltipLeftPercent = ((currentPoint.cx || currentPoint.x || 357) / 700) * 100
 
   const [greetingText] = useState(() => {
     const hour = new Date().getHours()
@@ -514,17 +564,19 @@ export default function Dashboard({ onNavigate, onOpenCustomerLookup, user, onOp
             </div>
           </div>
 
-          {/* DYNAMIC SVG LINE CHART */}
+          {/* DYNAMIC SVG BAR CHART */}
           <div
             ref={chartSvgRef}
             style={{
               position: 'relative',
               width: '100%',
               height: 220,
-              cursor: 'crosshair',
+              cursor: 'pointer',
               touchAction: 'none',
+              userSelect: 'none',
             }}
             onMouseMove={(e) => handleInteraction(e.clientX)}
+            onClick={(e) => handleInteraction(e.clientX)}
             onTouchMove={(e) => {
               if (e.touches && e.touches[0]) {
                 handleInteraction(e.touches[0].clientX)
@@ -533,108 +585,97 @@ export default function Dashboard({ onNavigate, onOpenCustomerLookup, user, onOp
           >
             <svg width="100%" height="100%" viewBox="0 0 700 220" preserveAspectRatio="none">
               <defs>
-                <linearGradient id="aeuxLineFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#059669" stopOpacity="0.28" />
-                  <stop offset="75%" stopColor="#059669" stopOpacity="0.05" />
-                  <stop offset="100%" stopColor="#059669" stopOpacity="0.0" />
+                <linearGradient id="barGradActive" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#059669" stopOpacity="1" />
+                  <stop offset="100%" stopColor="#047857" stopOpacity="0.85" />
+                </linearGradient>
+                <linearGradient id="barGradNormal" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#059669" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="#059669" stopOpacity="0.12" />
                 </linearGradient>
               </defs>
 
-              {/* Left Y-axis Scale Numbers */}
-              <text x="18" y="35" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">100%</text>
-              <text x="18" y="75" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">80%</text>
-              <text x="18" y="115" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">60%</text>
-              <text x="18" y="155" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">40%</text>
-              <text x="18" y="190" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">20%</text>
+              {/* Left Y-axis Scale */}
+              <text x="8" y="35" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">100%</text>
+              <text x="8" y="75" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">80%</text>
+              <text x="8" y="115" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">60%</text>
+              <text x="8" y="155" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">40%</text>
+              <text x="8" y="190" fill="#94a3b8" fontSize="10" fontFamily="var(--font-family)">20%</text>
 
               {/* Horizontal Dashed Grid Lines */}
-              <line x1="48" y1="32" x2="680" y2="32" stroke="var(--border-color)" strokeDasharray="3 3" opacity="0.6" />
-              <line x1="48" y1="72" x2="680" y2="72" stroke="var(--border-color)" strokeDasharray="3 3" opacity="0.6" />
-              <line x1="48" y1="112" x2="680" y2="112" stroke="var(--border-color)" strokeDasharray="3 3" opacity="0.6" />
-              <line x1="48" y1="152" x2="680" y2="152" stroke="var(--border-color)" strokeDasharray="3 3" opacity="0.6" />
-              <line x1="48" y1="192" x2="680" y2="192" stroke="var(--border-color)" strokeDasharray="3 3" opacity="0.6" />
+              <line x1="48" y1="32"  x2="690" y2="32"  stroke="var(--border-color)" strokeDasharray="3 4" opacity="0.5" />
+              <line x1="48" y1="72"  x2="690" y2="72"  stroke="var(--border-color)" strokeDasharray="3 4" opacity="0.5" />
+              <line x1="48" y1="112" x2="690" y2="112" stroke="var(--border-color)" strokeDasharray="3 4" opacity="0.5" />
+              <line x1="48" y1="152" x2="690" y2="152" stroke="var(--border-color)" strokeDasharray="3 4" opacity="0.5" />
+              <line x1="48" y1="192" x2="690" y2="192" stroke="var(--border-color)" strokeDasharray="3 4" opacity="0.5" />
 
-              {/* ACTIVE VERTICAL GUIDELINE */}
-              <line
-                x1={currentPoint.x}
-                y1="22"
-                x2={currentPoint.x}
-                y2="192"
-                stroke="#059669"
-                strokeWidth="1.5"
-                strokeDasharray="4 4"
-                opacity="0.85"
-                style={{ transition: 'x1 0.15s ease, x2 0.15s ease' }}
-              />
+              {/* BAR COLUMNS */}
+              {(chartData.bars || []).map((bar, idx) => {
+                const isActive = idx === activePointIndex
+                const rx = 5
+                return (
+                  <g key={bar.id} onClick={() => setActivePointIndex(idx)} style={{ cursor: 'pointer' }}>
+                    {/* Background bar track */}
+                    <rect
+                      x={bar.x}
+                      y={chartData.paddingTop}
+                      width={bar.barW}
+                      height={chartData.chartH}
+                      rx={rx}
+                      fill={isActive ? 'rgba(5,150,105,0.07)' : 'transparent'}
+                    />
+                    {/* Actual bar */}
+                    <rect
+                      x={bar.x}
+                      y={bar.y}
+                      width={bar.barW}
+                      height={bar.barH}
+                      rx={rx}
+                      fill={isActive ? 'url(#barGradActive)' : 'url(#barGradNormal)'}
+                      style={{ transition: 'height 0.3s ease, y 0.3s ease' }}
+                    />
+                    {/* Glow top cap on active */}
+                    {isActive && (
+                      <rect
+                        x={bar.x}
+                        y={bar.y}
+                        width={bar.barW}
+                        height={4}
+                        rx={rx}
+                        fill="#00d293"
+                        opacity="0.9"
+                      />
+                    )}
+                    {/* Value label above bar (active only) */}
+                    {isActive && (
+                      <text
+                        x={bar.cx}
+                        y={bar.y - 7}
+                        textAnchor="middle"
+                        fontSize="9"
+                        fontWeight="700"
+                        fill="#059669"
+                        fontFamily="var(--font-family)"
+                      >
+                        {Math.round(bar.ratio * 100)}%
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
 
-              {/* SHADED AREA UNDER CURVE */}
-              <path
-                d={chartData.fillPath}
-                fill="url(#aeuxLineFill)"
-              />
-
-              {/* AMBIENT GLOW LINE UNDER MAIN CURVE */}
-              <path
-                d={chartData.path}
-                fill="none"
-                stroke="#059669"
-                strokeWidth="7"
-                opacity="0.25"
-                strokeLinecap="round"
-              />
-
-              {/* MAIN CRISP GLOWING LINE */}
-              <path
-                d={chartData.path}
-                fill="none"
-                stroke="#059669"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-
-              {/* CIRCLE NODES AT EACH POINT */}
-              {chartData.points.map((pt, idx) => (
-                <circle
-                  key={pt.id}
-                  cx={pt.x}
-                  cy={pt.y}
-                  r="4.5"
-                  fill="#ffffff"
-                  stroke="#059669"
-                  strokeWidth="2.5"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => setActivePointIndex(idx)}
-                />
-              ))}
-
-              {/* ACTIVE PULSING NODE */}
-              <circle
-                cx={currentPoint.x}
-                cy={currentPoint.y}
-                r="13"
-                fill="#059669"
-                opacity="0.25"
-                style={{ transition: 'cx 0.15s ease, cy 0.15s ease' }}
-              />
-              <circle
-                cx={currentPoint.x}
-                cy={currentPoint.y}
-                r="6.5"
-                fill="#059669"
-                stroke="#ffffff"
-                strokeWidth="2.5"
-                style={{ transition: 'cx 0.15s ease, cy 0.15s ease' }}
-              />
+              {/* X-axis baseline */}
+              <line x1="48" y1="192" x2="690" y2="192" stroke="#059669" strokeWidth="1.5" opacity="0.3" />
             </svg>
 
-            {/* FLOATING BLACK CAPSULE BADGE */}
+            {/* FLOATING TOOLTIP BADGE */}
             <div
               className="aeux-chart-tooltip"
               style={{
-                top: `${Math.max(12, currentPoint.y - 14)}px`,
+                top: `${Math.max(8, (1 - (currentPoint.ratio || 0)) * 168 - 14)}px`,
                 left: `${tooltipLeftPercent}%`,
-                transition: 'top 0.15s ease, left 0.15s ease',
+                transition: 'top 0.2s ease, left 0.2s ease',
+                transform: 'translateX(-50%)',
               }}
             >
               {currentPoint.label}: {fmt(currentPoint.value)}
@@ -645,13 +686,13 @@ export default function Dashboard({ onNavigate, onOpenCustomerLookup, user, onOp
           <div
             style={{
               display: 'flex',
-              justifyContent: 'space-between',
-              padding: '8px 24px 0 54px',
+              justifyContent: 'space-around',
+              padding: '8px 16px 0 52px',
               borderTop: '1px solid var(--border-subtle)',
-              marginTop: 6,
+              marginTop: 4,
             }}
           >
-            {chartData.periods.map((lbl, idx) => (
+            {(chartData.periods || []).map((lbl, idx) => (
               <span
                 key={lbl}
                 onClick={() => setActivePointIndex(idx)}
@@ -659,8 +700,8 @@ export default function Dashboard({ onNavigate, onOpenCustomerLookup, user, onOp
                   cursor: 'pointer',
                   fontSize: 12,
                   fontWeight: idx === activePointIndex ? 700 : 500,
-                  color: idx === activePointIndex ? '#0f172a' : '#94a3b8',
-                  padding: '2px 8px',
+                  color: idx === activePointIndex ? '#059669' : '#94a3b8',
+                  padding: '2px 6px',
                   borderRadius: 6,
                   transition: 'all 0.15s ease',
                 }}

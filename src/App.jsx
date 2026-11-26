@@ -7,6 +7,7 @@ import Dashboard from './components/Dashboard'
 import Clients from './components/Clients'
 import Projects from './components/Projects'
 import Payments from './components/Payments'
+import Analytics from './components/Analytics'
 import Settings from './components/Settings'
 import InstallPrompt from './components/InstallPrompt'
 import CustomerLookupModal from './components/CustomerLookupModal'
@@ -28,6 +29,7 @@ const PAGE_TITLES = {
   clients: 'Customers',
   projects: 'Projects',
   payments: 'Payments',
+  analytics: 'Analytics & Financial Reports',
   settings: 'Studio Settings',
 }
 
@@ -73,10 +75,20 @@ function App() {
     return localStorage.getItem('dms_theme') || 'dark'
   })
 
+  // Color Theme State: 'green' (current) | 'black' (stealth monochrome with black sidebar)
+  const [colorTheme, setColorTheme] = useState(() => {
+    return localStorage.getItem('dms_color_theme') || 'green'
+  })
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem('dms_theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-color-theme', colorTheme)
+    localStorage.setItem('dms_color_theme', colorTheme)
+  }, [colorTheme])
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
@@ -133,6 +145,8 @@ function App() {
         return <Projects key={refreshKey} onNavigate={navigateTo} />
       case 'payments':
         return <Payments key={refreshKey} />
+      case 'analytics':
+        return <Analytics key={refreshKey} onNavigate={navigateTo} />
       case 'settings':
         return (
           <Settings
@@ -141,6 +155,8 @@ function App() {
             onLogout={handleLogout}
             theme={theme}
             onToggleTheme={toggleTheme}
+            colorTheme={colorTheme}
+            onChangeColorTheme={setColorTheme}
             onNavigate={navigateTo}
           />
         )
@@ -178,7 +194,7 @@ function App() {
         onOpenCustomerLookup={() => setCustomerLookupOpen(true)}
       />
 
-      <main className="main-content">
+      <main className={`main-content ${page === 'dashboard' ? 'mobile-dashboard-page' : ''}`}>
         {/* PWA Install Notification Prompt */}
         <InstallPrompt />
 

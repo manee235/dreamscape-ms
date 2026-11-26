@@ -3,6 +3,7 @@ import { supabase } from '../supabase'
 import { FolderOpen, Plus, Pencil, Trash2, X, CheckCircle, Calculator, Ruler } from 'lucide-react'
 import {
   getStoredRatePerSqft,
+  getEffectiveRate,
   parseSqftFromDescription,
   buildDescriptionWithSqft,
 } from '../utils/pricing'
@@ -157,13 +158,14 @@ export default function Projects() {
 
   const handleSqftChange = (val) => {
     const sqftNum = parseFloat(val)
-    const rateNum = parseFloat(form.rate_per_sqft) || getStoredRatePerSqft()
     if (!isNaN(sqftNum) && sqftNum > 0) {
+      const eff = getEffectiveRate(sqftNum)
+      const rateNum = eff.rate
       const calculatedPrice = (sqftNum * rateNum).toFixed(2)
       setForm(prev => ({
         ...prev,
         sqft: val,
-        rate_per_sqft: prev.rate_per_sqft || rateNum,
+        rate_per_sqft: rateNum,
         total_amount: calculatedPrice,
       }))
     } else {
@@ -469,14 +471,22 @@ export default function Projects() {
                   </div>
 
                   {/* Auto-calculation Banner */}
-                  {Boolean(form.sqft && parseFloat(form.sqft) > 0) && (
-                    <div className="sqft-calc-preview">
-                      <Calculator size={15} color="#059669" />
-                      <span>
-                        Calculated: <strong>{Number(form.sqft).toLocaleString()} sq. ft.</strong> × <strong>Rs. {Number(form.rate_per_sqft || getStoredRatePerSqft()).toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong> = <strong style={{ color: '#059669' }}>Rs. {Number(form.total_amount || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong>
-                      </span>
-                    </div>
-                  )}
+                  {Boolean(form.sqft && parseFloat(form.sqft) > 0) && (() => {
+                    const eff = getEffectiveRate(parseFloat(form.sqft))
+                    return (
+                      <div className="sqft-calc-preview">
+                        <Calculator size={15} color="#059669" />
+                        <span>
+                          Calculated: <strong>{Number(form.sqft).toLocaleString()} sq. ft.</strong> × <strong>Rs. {Number(form.rate_per_sqft || eff.rate).toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong> = <strong style={{ color: '#059669' }}>Rs. {Number(form.total_amount || 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}</strong>
+                          {eff.isTiered && (
+                            <span className="tier-applied-pill" style={{ marginLeft: 8 }}>
+                              {eff.tierLabel}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    )
+                  })()}
 
                   <div className="form-group">
                     <label>Total Project Contract (Rs.) *</label>

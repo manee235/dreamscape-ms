@@ -4,6 +4,7 @@ import {
   Users,
   FolderOpen,
   CreditCard,
+  BarChart3,
   X,
   Sparkles,
   ChevronDown,
@@ -19,6 +20,7 @@ const navItems = [
   { id: 'projects', label: 'Projects', icon: FolderOpen, badge: 'Live' },
   { id: 'clients', label: 'Customers', icon: Users },
   { id: 'payments', label: 'Payments', icon: CreditCard },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
 

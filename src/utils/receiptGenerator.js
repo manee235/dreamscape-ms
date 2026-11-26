@@ -43,7 +43,7 @@ export function generateWhatsAppMessage({
 }) {
   const refText = referenceNumber ? ` (Ref: ${referenceNumber})` : '';
 
-  return `*DREAMSCAPE - HOUSE DESIGN & PLANNING AGENCY*
+  return `*DREAMSCAPE DESIGNS - HOUSE DESIGN & PLANNING AGENCY*
 *Official Payment Receipt*
 ---------------------------------------------
 Dear *${clientName || 'Valued Client'}*,
@@ -65,7 +65,7 @@ Thank you for your payment! Here are the details of your transaction:
 ---------------------------------------------
 
 📄 Your official PDF payment receipt has been issued.
-Thank you for choosing *Dreamscape* to design your dream home!
+Thank you for choosing *Dreamscape Designs* to design your dream home!
 
 *Dreamscape Management System*
 📞 Inquiries: 0779962051`;
@@ -96,23 +96,13 @@ export function buildReceiptPDFDoc({
 
   const pageWidth = doc.internal.pageSize.getWidth();
 
-  // Header background banner (Solid Dark Obsidian)
+  // Header background banner (Solid Dark Obsidian) - No green color strip
   doc.setFillColor(14, 20, 29); // #0e141d
   doc.rect(0, 0, pageWidth, 42, 'F');
 
-  // Accent mint green solid decorative line
-  doc.setFillColor(0, 210, 147); // #00d293 solid mint
-  doc.rect(0, 42, pageWidth, 2.5, 'F');
-
-  // Brand Logo Badge Container with solid emerald accent
-  doc.setFillColor(22, 31, 44);
-  doc.setDrawColor(0, 210, 147);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(14, 8, 25, 25, 3, 3, 'FD');
-
-  // Embed the official architectural arches logo inside the badge
+  // Embed official architectural logo directly in heading section without squircle container
   try {
-    doc.addImage(DREAMSCAPE_LOGO_PNG, 'PNG', 16.5, 12.2, 20, 15.54);
+    doc.addImage(DREAMSCAPE_LOGO_PNG, 'PNG', 14, 11, 24, 18.65);
   } catch (err) {
     console.warn('Failed to render PDF logo:', err);
   }
@@ -121,17 +111,17 @@ export function buildReceiptPDFDoc({
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.text('DREAMSCAPE', 43, 17);
+  doc.text('Dreamscape Designs', 42, 17);
 
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(0, 210, 147);
-  doc.text('HOUSE DESIGN & PLANNING AGENCY', 43, 23.5);
+  doc.setTextColor(203, 213, 225); // Clean Slate/White - No green color
+  doc.text('HOUSE DESIGN & PLANNING AGENCY', 42, 23.5);
 
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(148, 163, 184);
-  doc.text('252/2 Kanduboda, Bamunakotuwa | Tel: 0779962051', 43, 29);
+  doc.text('252/2 Kanduboda, Bamunakotuwa | Tel: 0779962051', 42, 29);
 
   // Receipt title on the right
   doc.setTextColor(255, 255, 255);
@@ -214,12 +204,12 @@ export function buildReceiptPDFDoc({
     },
     columnStyles: {
       0: { cellWidth: 70, fontStyle: 'bold' },
-      1: { cellWidth: 45, halign: 'right', fontStyle: 'bold', textColor: [0, 150, 105] },
+      1: { cellWidth: 45, halign: 'right', fontStyle: 'bold', textColor: [14, 20, 29] },
       2: { cellWidth: 'auto', textColor: [100, 116, 139] },
     },
     didParseCell: (data) => {
       if (data.row.index === 3 && data.column.index === 1) {
-        data.cell.styles.textColor = Number(remainingAmount) <= 0 ? [0, 150, 105] : [225, 29, 72];
+        data.cell.styles.textColor = Number(remainingAmount) <= 0 ? [14, 20, 29] : [225, 29, 72];
       }
     },
   });
